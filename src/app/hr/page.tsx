@@ -135,7 +135,33 @@ interface PayrollRecord {
   status: string;
 }
 
-type HrTab = 'employees' | 'org' | 'payroll' | 'attendance' | 'leaves' | 'incentives' | 'performance';
+type HrTab = 'employees' | 'org' | 'payroll' | 'attendance' | 'leaves' | 'incentives' | 'incentive_rules' | 'performance';
+
+interface IncentiveRule {
+  id: number;
+  name: string;
+  description: string;
+  ruleType: string;
+  minTargetPercent: string;
+  maxTargetPercent: string | null;
+  minSalesAmount: string;
+  incentivePercent: string;
+  flatBonusAmount: string;
+  appliesToRole: string;
+  isActive: boolean;
+}
+
+interface AutoCalcRow {
+  salesPersonId: number;
+  employeeCode: string;
+  name: string;
+  monthlyTarget: number;
+  achievedSales: number;
+  achievementPct: number;
+  matchedRuleName: string;
+  calculatedAmount: number;
+  savedIncentiveId: number | null;
+}
 
 export default function HrPage() {
   const [tab, setTab] = useState<HrTab>('employees');
@@ -148,6 +174,18 @@ export default function HrPage() {
   const [incentives, setIncentives] = useState<IncentiveRecord[]>([]);
   const [reviews, setReviews] = useState<PerformanceReview[]>([]);
   const [payroll, setPayroll] = useState<PayrollRecord[]>([]);
+  const [rules, setRules] = useState<IncentiveRule[]>([]);
+  const [autoCalcs, setAutoCalcs] = useState<AutoCalcRow[]>([]);
+  const [calcMonth, setCalcMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [calcMsg, setCalcMsg] = useState('');
+  const [ruleModal, setRuleModal] = useState(false);
+  const [rName, setRName] = useState('');
+  const [rDesc, setRDesc] = useState('');
+  const [rMinPct, setRMinPct] = useState('100');
+  const [rMaxPct, setRMaxPct] = useState('');
+  const [rMinSales, setRMinSales] = useState('50000');
+  const [rPct, setRPct] = useState('5');
+  const [rFlat, setRFlat] = useState('5000');
   const [payMonth, setPayMonth] = useState(new Date().toISOString().slice(0, 7));
   const [payslipPreview, setPayslipPreview] = useState<PayrollRecord | null>(null);
   const [loading, setLoading] = useState(true);
@@ -225,7 +263,7 @@ export default function HrPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [eRes, dRes, dgRes, rRes, aRes, lRes, iRes, pRes, prRes] = await Promise.all([
+      const [eRes, dRes, dgRes, rRes, aRes, lRes, iRes, pRes, prRes, ruleRes] = await Promise.all([
         apiFetch<{ employees: Employee[] }>('/api/hr/employees'),
         apiFetch<{ departments: Department[] }>('/api/hr/departments'),
         apiFetch<{ designations: Designation[] }>('/api/hr/designations'),
@@ -235,6 +273,7 @@ export default function HrPage() {
         apiFetch<{ incentives: IncentiveRecord[] }>('/api/hr/incentives'),
         apiFetch<{ reviews: PerformanceReview[] }>('/api/hr/performance'),
         apiFetch<{ payroll: PayrollRecord[] }>('/api/hr/payroll'),
+        apiFetch<{ rules: IncentiveRule[] }>('/api/incentive-rules').catch(() => ({ rules: [] })),
       ]);
       setEmployees(eRes.employees);
       setDepartments(dRes.departments);
@@ -245,6 +284,7 @@ export default function HrPage() {
       setIncentives(iRes.incentives);
       setReviews(pRes.reviews);
       setPayroll(prRes.payroll);
+      setRules(ruleRes.rules);
 
       if (eRes.employees[0]) {
         const first = String(eRes.employees[0].id);
@@ -554,6 +594,62 @@ export default function HrPage() {
     await loadAll();
   };
 
+  const saveRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await apiFetch('/api/incentive-rules', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: rName,
+        description: rDesc,
+        ruleType: 'tiered_slab',
+        minTargetPercent: Number(rMinPct),
+        maxTargetPercent: rMaxPct ? Number(rMaxPct) : null,
+        minSalesAmount: Number(rMinSales),
+        incentivePercent: Number(rPct),
+        flatBonusAmount: Number(rFlat),
+        appliesToRole: 'sales_rep',
+        isActive: true,
+      }),
+    });
+    setRuleModal(false);
+    setRName('');
+    setRDesc('');
+    await loadAll();
+  };
+
+  const toggleRule = async (rule: IncentiveRule) => {
+    await apiFetch(`/api/incentive-rules/${rule.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isActive: !rule.isActive }),
+    });
+    await loadAll();
+  };
+
+  const deleteRule = async (id: number) => {
+    if (!confirm('Delete this incentive rule?')) return;
+    await apiFetch(`/api/incentive-rules/${id}`, { method: 'DELETE' });
+    await loadAll();
+  };
+
+  const runAutoCalculate = async (saveToHrIncentives: boolean) => {
+    setCalcMsg('');
+    const res = await apiFetch<{ calculations: AutoCalcRow[]; saved: boolean }>(
+      '/api/incentive-rules/auto-calculate',
+      {
+        method: 'POST',
+        body: JSON.stringify({ month: calcMonth, saveToHrIncentives }),
+      }
+    );
+    setAutoCalcs(res.calculations);
+    if (saveToHrIncentives) {
+      const savedCount = res.calculations.filter((c) => c.savedIncentiveId).length;
+      setCalcMsg(`Saved ${savedCount} auto-calculated incentive(s) to HR Payroll & sent WhatsApp notifications.`);
+      await loadAll();
+    } else {
+      setCalcMsg(`Previewed auto-calculation for ${calcMonth}. Click "Apply & Save to Payroll" to credit incentives.`);
+    }
+  };
+
   const monthlyCTC = employees.reduce(
     (s, e) => s + Number(e.baseSalary) + Number(e.hraAllowance) + Number(e.otherAllowance),
     0
@@ -621,6 +717,7 @@ export default function HrPage() {
               { key: 'attendance', label: `Attendance (${attendance.length})` },
               { key: 'leaves', label: `Leaves (${leaves.length})` },
               { key: 'incentives', label: `Incentives (${incentives.length})` },
+              { key: 'incentive_rules', label: `Incentive Rule Engine (${rules.length})` },
               { key: 'performance', label: `Performance (${reviews.length})` },
             ] as const
           ).map((t) => (
@@ -936,6 +1033,86 @@ export default function HrPage() {
                   </tr>
                 ))}
               </ResponsiveTable>
+            )}
+
+            {tab === 'incentive_rules' && (
+              <div className="space-y-6">
+                <div className="p-5 rounded-2xl bg-white border border-slate-200 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">Admin Incentive Auto-Calculation Rule Engine</h2>
+                      <p className="text-xs text-slate-500">Define target achievement slabs (% of monthly sales target) to auto-calculate incentives &amp; send WhatsApp payouts.</p>
+                    </div>
+                    <button type="button" onClick={() => setRuleModal(true)} className="px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 inline-flex items-center gap-1.5">
+                      <Plus className="w-4 h-4" /> Add Incentive Rule
+                    </button>
+                  </div>
+
+                  <ResponsiveTable
+                    caption="Admin incentive rules"
+                    headers={['Rule Name', 'Target Slab %', 'Min Sales', 'Bonus Formula', 'Status', 'Actions']}
+                  >
+                    {rules.map((r) => (
+                      <tr key={r.id}>
+                        <th>
+                          <div>{r.name}</div>
+                          <div className="text-[11px] font-normal text-slate-500">{r.description}</div>
+                        </th>
+                        <td data-label="Target Slab %">{r.minTargetPercent}% – {r.maxTargetPercent ? `${r.maxTargetPercent}%` : '∞'}</td>
+                        <td data-label="Min Sales">{formatINR(r.minSalesAmount)}</td>
+                        <td data-label="Bonus Formula" className="font-semibold text-indigo-700">{r.incentivePercent}% + {formatINR(r.flatBonusAmount)}</td>
+                        <td data-label="Status">
+                          <button type="button" onClick={() => toggleRule(r)} className={`px-2 py-0.5 rounded-full text-xs font-semibold ${r.isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
+                            {r.isActive ? 'Active' : 'Paused'}
+                          </button>
+                        </td>
+                        <td data-label="Actions">
+                          <button type="button" onClick={() => deleteRule(r.id)} className="p-1.5 rounded-lg border border-slate-200 text-rose-600 hover:bg-rose-50">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </ResponsiveTable>
+                </div>
+
+                <div className="p-5 rounded-2xl bg-white border border-slate-200 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <label className="text-xs font-semibold text-slate-700">Target Month:</label>
+                      <input type="month" value={calcMonth} onChange={(e) => setCalcMonth(e.target.value)} className="erp-input w-44 py-1.5 min-h-9" />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={() => runAutoCalculate(false)} className="px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100">
+                        Preview Auto-Calculation
+                      </button>
+                      <button type="button" onClick={() => runAutoCalculate(true)} className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700">
+                        Apply &amp; Save to Payroll (+ WhatsApp)
+                      </button>
+                    </div>
+                  </div>
+
+                  {calcMsg && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800">{calcMsg}</div>}
+
+                  {autoCalcs.length > 0 && (
+                    <ResponsiveTable
+                      caption="Auto-calculated sales incentives"
+                      headers={['Sales Rep', 'Monthly Target', 'Achieved Sales', 'Achievement %', 'Matched Rule', 'Calculated Incentive']}
+                    >
+                      {autoCalcs.map((c) => (
+                        <tr key={c.salesPersonId}>
+                          <th>{c.name} <span className="text-[11px] font-normal text-slate-400">({c.employeeCode})</span></th>
+                          <td data-label="Monthly Target">{formatINR(c.monthlyTarget)}</td>
+                          <td data-label="Achieved Sales">{formatINR(c.achievedSales)}</td>
+                          <td data-label="Achievement %" className={`font-bold ${c.achievementPct >= 100 ? 'text-emerald-700' : 'text-amber-600'}`}>{c.achievementPct}%</td>
+                          <td data-label="Matched Rule" className="text-xs">{c.matchedRuleName}</td>
+                          <td data-label="Calculated Incentive" className="font-bold text-indigo-700">{formatINR(c.calculatedAmount)}</td>
+                        </tr>
+                      ))}
+                    </ResponsiveTable>
+                  )}
+                </div>
+              </div>
             )}
 
             {tab === 'performance' && (
@@ -1349,6 +1526,30 @@ export default function HrPage() {
             </div>
           </div>
         )}
+      </ModalDialog>
+      {/* Add Incentive Rule Modal */}
+      <ModalDialog open={ruleModal} onClose={() => setRuleModal(false)} title="Create Admin Incentive Rule">
+        <form onSubmit={saveRule} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Rule Name *</label>
+            <input className="erp-input" required value={rName} onChange={(e) => setRName(e.target.value)} placeholder="e.g. Q4 Super Achiever 110%+" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Description *</label>
+            <input className="erp-input" required value={rDesc} onChange={(e) => setRDesc(e.target.value)} placeholder="Rule criteria & payout description" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div><label className="block text-xs font-semibold text-slate-700 mb-1">Min Target % *</label><input type="number" step="0.01" className="erp-input" required value={rMinPct} onChange={(e) => setRMinPct(e.target.value)} /></div>
+            <div><label className="block text-xs font-semibold text-slate-700 mb-1">Max Target % (blank = ∞)</label><input type="number" step="0.01" className="erp-input" value={rMaxPct} onChange={(e) => setRMaxPct(e.target.value)} /></div>
+            <div><label className="block text-xs font-semibold text-slate-700 mb-1">Min Sales (INR)</label><input type="number" className="erp-input" value={rMinSales} onChange={(e) => setRMinSales(e.target.value)} /></div>
+            <div><label className="block text-xs font-semibold text-slate-700 mb-1">Commission %</label><input type="number" step="0.1" className="erp-input" value={rPct} onChange={(e) => setRPct(e.target.value)} /></div>
+            <div className="col-span-2"><label className="block text-xs font-semibold text-slate-700 mb-1">Flat Bonus (INR)</label><input type="number" className="erp-input" value={rFlat} onChange={(e) => setRFlat(e.target.value)} /></div>
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={() => setRuleModal(false)} className="px-4 py-2 rounded-xl border border-slate-200 text-sm">Cancel</button>
+            <button type="submit" className="px-5 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Save Rule</button>
+          </div>
+        </form>
       </ModalDialog>
     </AppShell>
   );

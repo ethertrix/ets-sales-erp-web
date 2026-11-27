@@ -20,6 +20,10 @@ import {
   Menu,
   X,
   Building,
+  BarChart3,
+  PhoneCall,
+  MessageCircle,
+  AlertTriangle,
 } from 'lucide-react';
 import { apiFetch, AuthUser, clearAuthSession, getStoredToken, getStoredUser } from '@/lib/api';
 
@@ -27,13 +31,17 @@ const NAV_ITEMS = [
   { href: '/', label: 'Executive Dashboard', icon: LayoutDashboard, moduleKey: 'dashboard' },
   { href: '/products', label: 'Products & Plans', icon: Package, moduleKey: 'products' },
   { href: '/crm', label: 'CRM & Lead Pipeline', icon: Target, moduleKey: 'crm' },
+  { href: '/telecalling', label: 'Telecalling & Follow-Ups', icon: PhoneCall, moduleKey: 'telecalling' },
   { href: '/sales', label: 'Sales & Orders', icon: ShoppingCart, moduleKey: 'sales' },
+  { href: '/sales-reports', label: 'Sales Reports & Tasks', icon: BarChart3, moduleKey: 'sales_reports' },
   { href: '/sales-team', label: 'Sales Team & Field Ops', icon: Briefcase, moduleKey: 'sales_team' },
   { href: '/payments', label: 'Payment Portal', icon: CreditCard, moduleKey: 'payments' },
   { href: '/invoices', label: 'Invoices & Receipts', icon: FileText, moduleKey: 'invoices' },
   { href: '/subscriptions', label: 'Subscriptions', icon: RefreshCw, moduleKey: 'subscriptions' },
   { href: '/customers', label: 'Customers (B2B)', icon: Users, moduleKey: 'customers' },
   { href: '/support', label: 'Customer Care & Bot', icon: Headphones, moduleKey: 'support' },
+  { href: '/complaints', label: 'Complaints Desk', icon: AlertTriangle, moduleKey: 'complaints' },
+  { href: '/whatsapp', label: 'WhatsApp Alerts', icon: MessageCircle, moduleKey: 'whatsapp' },
   { href: '/hr', label: 'HR & Payroll', icon: Building2, moduleKey: 'hr' },
   { href: '/rbac', label: 'RBAC & Access Matrix', icon: ShieldCheck, moduleKey: 'rbac' },
 ];

@@ -185,6 +185,21 @@ export default function CustomerPortalPage() {
         priority: tPriority,
       }),
     });
+    if (tCat === 'complaint') {
+      await fetch(`${API_URL}/api/customer-portal/complaints`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          subject: tSubject,
+          description: tDesc,
+          category: 'product_issue',
+          priority: tPriority,
+        }),
+      }).catch(() => {});
+    }
     setTktOpen(false);
     setTSubject('');
     setTDesc('');
